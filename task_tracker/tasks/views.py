@@ -3,7 +3,10 @@ from django.views.generic import (
     CreateView, UpdateView, DeleteView
 )
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
-from .models import Task, Comment
+from django.shortcuts import get_object_or_404, redirect
+from django.contrib import messages
+from django.http import JsonResponse
+from .models import Task, Comment, Like
 from .forms import TaskForm, CommentForm
 from django.urls import reverse_lazy
 
@@ -16,7 +19,6 @@ class TaskListView(LoginRequiredMixin, ListView):
     def get_queryset(self):
         queryset = super().get_queryset().filter(author=self.request.user)
         
-        # Фільтрація
         status = self.request.GET.get('status')
         priority = self.request.GET.get('priority')
         
@@ -34,6 +36,22 @@ class TaskDetailView(LoginRequiredMixin, DetailView):
         context = super().get_context_data(**kwargs)
         context['comment_form'] = CommentForm()
         return context
+    
+    def post(self, request, *args, **kwargs):
+        task = self.get_object()
+        comment_form = CommentForm(request.POST)
+        
+        if comment_form.is_valid():
+            comment = comment_form.save(commit=False)
+            comment.author = request.user
+            comment.task = task
+            comment.save()
+            messages.success(request, 'Comment added successfully!')
+            return redirect('task-detail', pk=task.pk)
+        
+        context = self.get_context_data()
+        context['comment_form'] = comment_form
+        return self.render_to_response(context)
 
 class TaskCreateView(LoginRequiredMixin, CreateView):
     model = Task
@@ -71,3 +89,45 @@ class CommentCreateView(LoginRequiredMixin, CreateView):
     
     def get_success_url(self):
         return reverse_lazy('task-detail', kwargs={'pk': self.kwargs['pk']})
+
+class CommentUpdateView(LoginRequiredMixin, UserPassesTestMixin, UpdateView):
+    model = Comment
+    form_class = CommentForm
+    
+    def test_func(self):
+        comment = self.get_object()
+        return self.request.user == comment.author
+    
+    def get_success_url(self):
+        return reverse_lazy('task-detail', kwargs={'pk': self.object.task.pk})
+
+class CommentDeleteView(LoginRequiredMixin, UserPassesTestMixin, DeleteView):
+    model = Comment
+    
+    def test_func(self):
+        comment = self.get_object()
+        return self.request.user == comment.author
+    
+    def get_success_url(self):
+        return reverse_lazy('task-detail', kwargs={'pk': self.object.task.pk})
+
+def like_comment(request, pk):
+    if request.method == 'POST' and request.user.is_authenticated:
+        comment = get_object_or_404(Comment, pk=pk)
+        like, created = Like.objects.get_or_create(comment=comment, user=request.user)
+        
+        if not created:
+            like.delete()
+            liked = False
+        else:
+            liked = True
+        
+        if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+            return JsonResponse({
+                'liked': liked,
+                'like_count': comment.like_count()
+            })
+        
+        return redirect('task-detail', pk=comment.task.pk)
+    
+    return redirect('login')

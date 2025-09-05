@@ -41,8 +41,25 @@ class Task(models.Model):
 class Comment(models.Model):
     task = models.ForeignKey(Task, on_delete=models.CASCADE, related_name='comments')
     author = models.ForeignKey(User, on_delete=models.CASCADE)
-    text = models.TextField()
+    content = models.TextField()
     created_at = models.DateTimeField(auto_now_add=True)
     
     def __str__(self):
         return f"Comment by {self.author.username} on {self.task.title}"
+    
+    def get_absolute_url(self):
+        return reverse('task-detail', kwargs={'pk': self.task.pk})
+    
+    def like_count(self):
+        return self.likes.count()
+
+class Like(models.Model):
+    comment = models.ForeignKey(Comment, on_delete=models.CASCADE, related_name='likes')
+    user = models.ForeignKey(User, on_delete=models.CASCADE)
+    created_at = models.DateTimeField(auto_now_add=True)
+    
+    class Meta:
+        unique_together = ('comment', 'user')
+    
+    def __str__(self):
+        return f"Like by {self.user.username} on comment {self.comment.id}"
